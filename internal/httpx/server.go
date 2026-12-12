@@ -251,7 +251,14 @@ func (s *Server) handleDocs(w http.ResponseWriter, _ *http.Request) {
   <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
   <script>
     window.onload = function () {
-      SwaggerUIBundle({ url: '/openapi.yaml', dom_id: '#swagger-ui' });
+      SwaggerUIBundle({
+        url: '/openapi.yaml',
+        dom_id: '#swagger-ui',
+        docExpansion: 'none',
+        defaultModelsExpandDepth: 0,
+        filter: true,
+        displayRequestDuration: true
+      });
     };
   </script>
 </body>

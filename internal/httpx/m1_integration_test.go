@@ -31,16 +31,27 @@ import (
 
 func TestOpenAPIRouteCoverage(t *testing.T) {
 	var spec struct {
-		Paths map[string]map[string]any `yaml:"paths"`
+		Tags []struct {
+			Name string `yaml:"name"`
+		} `yaml:"tags"`
+		Paths map[string]map[string]struct {
+			Tags []string `yaml:"tags"`
+		} `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(paysplit.OpenAPISpec, &spec); err != nil {
 		t.Fatalf("parse openapi.yaml: %v", err)
+	}
+
+	definedTags := make(map[string]bool, len(spec.Tags))
+	for _, tg := range spec.Tags {
+		definedTags[tg.Name] = true
 	}
 
 	srv := httpx.NewServer(config.Config{}, nil, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), paysplit.OpenAPISpec)
 	router := srv.Router()
 
 	var missing []string
+	var untagged []string
 	err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method == http.MethodOptions || method == http.MethodHead {
 			return nil
@@ -50,8 +61,18 @@ func TestOpenAPIRouteCoverage(t *testing.T) {
 			missing = append(missing, fmt.Sprintf("%s %s (path missing)", method, route))
 			return nil
 		}
-		if _, ok := pathMethods[strings.ToLower(method)]; !ok {
+		op, ok := pathMethods[strings.ToLower(method)]
+		if !ok {
 			missing = append(missing, fmt.Sprintf("%s %s (method missing)", method, route))
+			return nil
+		}
+		if len(op.Tags) == 0 {
+			untagged = append(untagged, fmt.Sprintf("%s %s (missing tags)", method, route))
+		}
+		for _, tg := range op.Tags {
+			if !definedTags[tg] {
+				untagged = append(untagged, fmt.Sprintf("%s %s (undefined tag %q)", method, route, tg))
+			}
 		}
 		return nil
 	})
@@ -60,6 +81,9 @@ func TestOpenAPIRouteCoverage(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("undocumented routes in openapi.yaml:\n%s", strings.Join(missing, "\n"))
+	}
+	if len(untagged) > 0 {
+		t.Fatalf("untagged or invalid-tag routes in openapi.yaml:\n%s", strings.Join(untagged, "\n"))
 	}
 }
 
