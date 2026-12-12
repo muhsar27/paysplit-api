@@ -240,16 +240,13 @@ func TestM2_EngineWebhooksCrashRecoveryConcurrentRunNow(t *testing.T) {
 			t.Fatalf("confirm salary credit: err=%v created=%v", err, created)
 		}
 
-		// Worker 1 executes auto_split -> enqueues execute_transfer
+		// Worker 1 processes auto_split, notification email jobs, and the first execute_transfer attempt (which times out!).
 		w1 := worker.NewWorker("worker-1", srv.Engine, srv.ProvisionForWorker, nil)
 		w1.BaseBackoff = 1 * time.Millisecond
-		if _, err := w1.ClaimAndProcessOne(ctx); err != nil {
-			t.Fatalf("worker-1 auto_split: %v", err)
-		}
-
-		// Worker 1 executes execute_transfer -> provider ACCEPTS transfer then times out!
-		if _, err := w1.ClaimAndProcessOne(ctx); err != nil {
-			t.Fatalf("worker-1 transfer attempt: %v", err)
+		for step := 0; step < 10 && payFake.TransferCallCount == 0; step++ {
+			if _, err := w1.ClaimAndProcessOne(ctx); err != nil {
+				t.Fatalf("worker-1 step %d: %v", step, err)
+			}
 		}
 		if payFake.TransferCallCount != 1 {
 			t.Fatalf("expected TransferCallCount=1, got %d", payFake.TransferCallCount)
@@ -266,6 +263,9 @@ func TestM2_EngineWebhooksCrashRecoveryConcurrentRunNow(t *testing.T) {
 
 		// Simulate worker crash leaving THIS transfer's job stuck in 'processing' for 10 minutes
 		_, _ = pool.Exec(ctx, `UPDATE outbox SET status = 'processing', locked_at = now() - interval '10 minutes' WHERE dedupe_key = $1`, "transfer:"+trID.String())
+
+		// Drain any pending email notifications before recovering the crashed transfer job
+		_, _ = pool.Exec(ctx, `UPDATE outbox SET status = 'done' WHERE job_type = 'send_email' AND status = 'pending'`)
 
 		// Worker 2 recovers stale lock and processes job -> MUST call VerifyTransfer BEFORE retry!
 		payFake.TimeoutOnTransfer = false

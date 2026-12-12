@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "PaySplit API v1",
+    "_postman_id": "8e0058f2-5498-42a2-b731-220a2b02d6ad",
+    "description": "Complete Postman collection for PaySplit Backend API (OpenAPI 3.1). Set base_url, user_jwt, and admin_jwt collection variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://paysplit-api-q6yl.onrender.com" },
+    { "key": "user_jwt", "value": "" },
+    { "key": "admin_jwt", "value": "" },
+    { "key": "scheduler_secret", "value": "" },
+    { "key": "user_id", "value": "" },
+    { "key": "wallet_id", "value": "" },
+    { "key": "beneficiary_id", "value": "" },
+    { "key": "rule_id", "value": "" },
+    { "key": "split_run_id", "value": "" },
+    { "key": "transaction_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Ops & Docs",
+      "item": [
+        { "name": "Health Check", "request": { "method": "GET", "url": "{{base_url}}/healthz" } },
+        { "name": "OpenAPI YAML", "request": { "method": "GET", "url": "{{base_url}}/openapi.yaml" } },
+        { "name": "Swagger Docs", "request": { "method": "GET", "url": "{{base_url}}/docs" } },
+        {
+          "name": "Internal Scheduler Tick",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-Scheduler-Secret", "value": "{{scheduler_secret}}" }],
+            "url": "{{base_url}}/internal/scheduler/tick"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Me & Profile",
+      "item": [
+        { "name": "Get Current User (/v1/me)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/me" } },
+        {
+          "name": "Update Profile (NG)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"first_name\":\"Ada\",\"last_name\":\"Okafor\",\"country\":\"NG\",\"phone\":\"+2348012345678\"}" },
+            "url": "{{base_url}}/v1/me/profile"
+          }
+        },
+        {
+          "name": "Set Expected Salary Day",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"expected_salary_day\":31}" },
+            "url": "{{base_url}}/v1/me/salary-date"
+          }
+        },
+        { "name": "Get Notification Prefs", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/me/notification-prefs" } },
+        {
+          "name": "Update Notification Prefs",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"email_upcoming_split\":true,\"email_monthly_summary\":true}" },
+            "url": "{{base_url}}/v1/me/notification-prefs"
+          }
+        },
+        { "name": "Export User Data", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/me/export" } }
+      ]
+    },
+    {
+      "name": "KYC & Collection Account",
+      "item": [
+        { "name": "Get KYC Status", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/kyc" } },
+        {
+          "name": "Submit Nigeria Identity (BVN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"id_type\":\"bvn\",\"id_number\":\"22222222222\"}" },
+            "url": "{{base_url}}/v1/kyc/identity"
+          }
+        },
+        {
+          "name": "Submit Liveness Selfie",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"selfie_image_base64\":\"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==\"}" },
+            "url": "{{base_url}}/v1/kyc/liveness"
+          }
+        },
+        { "name": "Get Collection Account", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/collection-account" } },
+        { "name": "List Salary Receipts", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/salary-receipts" } }
+      ]
+    },
+    {
+      "name": "Wallets",
+      "item": [
+        { "name": "List Wallets", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/wallets" } },
+        {
+          "name": "Create Wallet",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Savings\",\"category\":\"Savings\",\"target_amount_kobo\":50000000}" },
+            "url": "{{base_url}}/v1/wallets"
+          }
+        },
+        {
+          "name": "Move Wallet Funds to Salary Account",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"amount_kobo\":5000000}" },
+            "url": "{{base_url}}/v1/wallets/{{wallet_id}}/move-to-salary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Beneficiaries",
+      "item": [
+        {
+          "name": "Lookup Bank Account (Test Bank 001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"bank_code\":\"001\",\"account_number\":\"0001234567\"}" },
+            "url": "{{base_url}}/v1/beneficiaries/lookup"
+          }
+        },
+        {
+          "name": "Create Beneficiary (Zenith 057 / 1000000001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Mother\",\"category\":\"Family\",\"bank_name\":\"Zenith Bank\",\"bank_code\":\"057\",\"account_number\":\"1000000001\"}" },
+            "url": "{{base_url}}/v1/beneficiaries"
+          }
+        },
+        { "name": "List Beneficiaries", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/beneficiaries" } }
+      ]
+    },
+    {
+      "name": "Split Rules & Runs",
+      "item": [
+        {
+          "name": "Create Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Savings 200k\",\"destination_type\":\"wallet\",\"destination_id\":\"{{wallet_id}}\",\"allocation_method\":\"fixed\",\"fixed_amount_kobo\":20000000,\"priority\":1,\"activate\":true}" },
+            "url": "{{base_url}}/v1/split-rules"
+          }
+        },
+        { "name": "List Split Rules", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/split-rules" } },
+        { "name": "Activate Split Rule", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/split-rules/{{rule_id}}/activate" } },
+        { "name": "Preview Split Run", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/split-runs/preview" } },
+        {
+          "name": "Run Now (Manual Split)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{user_jwt}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{base_url}}/v1/split-runs"
+          }
+        },
+        { "name": "List Split Runs", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/split-runs" } },
+        { "name": "Get Split Run Detail", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/split-runs/{{split_run_id}}" } }
+      ]
+    },
+    {
+      "name": "Dashboard, History, Receipts, Statements & Notifications",
+      "item": [
+        { "name": "Dashboard", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/dashboard" } },
+        { "name": "Transactions History", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/transactions?limit=20" } },
+        { "name": "Transaction Receipt (JSON)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/transactions/{{transaction_id}}/receipt" } },
+        { "name": "Transaction Receipt (PDF)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/transactions/{{transaction_id}}/receipt?format=pdf" } },
+        { "name": "Statement (CSV)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/statements?format=csv" } },
+        { "name": "Statement (PDF)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/statements?format=pdf" } },
+        { "name": "Notifications", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_jwt}}" }], "url": "{{base_url}}/v1/notifications" } }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        { "name": "Admin Stats", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_jwt}}" }], "url": "{{base_url}}/v1/admin/stats" } },
+        { "name": "Admin List Users", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_jwt}}" }], "url": "{{base_url}}/v1/admin/users" } },
+        { "name": "Admin User Detail", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_jwt}}" }], "url": "{{base_url}}/v1/admin/users/{{user_id}}" } },
+        { "name": "Admin Salary Transactions", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_jwt}}" }], "url": "{{base_url}}/v1/admin/salary-transactions" } },
+        { "name": "Admin Reconciliation", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_jwt}}" }], "url": "{{base_url}}/v1/admin/reconciliation" } },
+        {
+          "name": "Admin Initiate Sandbox Salary Pay-in",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_jwt}}" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"user_id\":\"{{user_id}}\",\"amount_kobo\":60000000}" },
+            "url": "{{base_url}}/v1/admin/payins"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	paysplit "github.com/muhsar27/paysplit-api"
 	"github.com/muhsar27/paysplit-api/internal/config"
 	"github.com/muhsar27/paysplit-api/internal/db"
@@ -26,6 +27,17 @@ func main() {
 	if err != nil {
 		logger.Error("config load failed", "err", err)
 		os.Exit(1)
+	}
+
+	if cfg.SentryDSN != "" {
+		if err := sentry.Init(sentry.ClientOptions{
+			Dsn:         cfg.SentryDSN,
+			Environment: cfg.AppEnv,
+		}); err != nil {
+			logger.Warn("sentry init failed", "err", err)
+		} else {
+			defer sentry.Flush(2 * time.Second)
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -57,6 +69,18 @@ func main() {
 	defer workerCancel()
 	if srv.Worker != nil {
 		go srv.Worker.RunLoop(workerCtx, 3*time.Second)
+		go func() {
+			t := time.NewTicker(5 * time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-t.C:
+					_, _ = srv.Worker.RunSchedulerTick(workerCtx, time.Now())
+				}
+			}
+		}()
 	}
 
 	httpSrv := &http.Server{
