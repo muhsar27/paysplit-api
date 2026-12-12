@@ -487,6 +487,10 @@ func (s *Server) ProvisionCollectionAccountForUser(ctx context.Context, userID u
 	if err != nil {
 		return db.CollectionAccount{}, err
 	}
+	_, _ = s.Store.Pool.Exec(ctx, `
+		UPDATE outbox SET status = 'done', locked_at = NULL, locked_by = NULL, updated_at = now()
+		WHERE dedupe_key = $1
+	`, "provision:"+userID.String())
 	_ = audit.Log(ctx, s.Store.Pool, audit.Entry{
 		ActorID:      &userID,
 		ActorRole:    "system",

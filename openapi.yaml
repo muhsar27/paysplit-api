@@ -262,7 +262,127 @@ components:
         verified_users: { type: integer, format: int64 }
         unverified_users: { type: integer, format: int64 }
         total_confirmed_salary_kobo: { type: integer, format: int64 }
+    SalaryReceipt:
+      type: object
+      required: [id, provider_reference, amount_kobo, fee_kobo, currency, environment, status, received_at]
+      properties:
+        id: { type: string, format: uuid }
+        provider: { type: string }
+        provider_reference: { type: string }
+        amount_kobo: { type: integer, format: int64 }
+        fee_kobo: { type: integer, format: int64 }
+        currency: { type: string }
+        environment: { type: string }
+        status: { type: string, enum: [confirmed, split, unsplit_ineligible, unsplit_no_rules] }
+        status_reason: { type: string }
+        received_at: { type: string, format: date-time }
+    SplitLine:
+      type: object
+      required: [id, split_rule_id, rule_name, destination_type, destination_id, destination_name, priority, allocation_method, requested_kobo, available_kobo, allocated_kobo, status]
+      properties:
+        id: { type: string, format: uuid }
+        split_rule_id: { type: string, format: uuid }
+        rule_name: { type: string }
+        destination_type: { type: string, enum: [wallet, beneficiary] }
+        destination_id: { type: string, format: uuid }
+        destination_name: { type: string }
+        priority: { type: integer }
+        allocation_method: { type: string, enum: [fixed, percentage] }
+        requested_kobo: { type: integer, format: int64 }
+        available_kobo: { type: integer, format: int64 }
+        allocated_kobo: { type: integer, format: int64 }
+        status: { type: string, enum: [pending, retrying, successful, failed, skipped] }
+        skip_reason: { type: string }
+    SplitRun:
+      type: object
+      required: [id, salary_receipt_id, trigger_type, total_receipt_kobo, total_wallet_kobo, total_beneficiary_kobo, remainder_kobo, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        salary_receipt_id: { type: string, format: uuid }
+        trigger_type: { type: string, enum: [auto, manual] }
+        total_receipt_kobo: { type: integer, format: int64 }
+        total_wallet_kobo: { type: integer, format: int64 }
+        total_beneficiary_kobo: { type: integer, format: int64 }
+        remainder_kobo: { type: integer, format: int64 }
+        status: { type: string, enum: [pending, successful, partially_completed, failed] }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/SplitLine" }
+        created_at: { type: string, format: date-time }
+    SplitPreviewRequest:
+      type: object
+      properties:
+        amount_kobo: { type: integer, format: int64, minimum: 1, description: "Optional override; defaults to oldest unsplit confirmed salary receipt" }
+    RunNowRequest:
+      type: object
+      properties:
+        salary_receipt_id: { type: [string, "null"], format: uuid, description: "Optional specific unsplit receipt; defaults to oldest unsplit confirmed receipt" }
+    Transaction:
+      type: object
+      required: [id, reference, tx_type, status, amount_kobo, fee_kobo, currency, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        tx_type: { type: string, enum: [salary_received, wallet_allocation, beneficiary_transfer, wallet_to_salary, fee, reversal] }
+        status: { type: string, enum: [pending, retrying, successful, failed, reversed] }
+        amount_kobo: { type: integer, format: int64 }
+        fee_kobo: { type: integer, format: int64 }
+        currency: { type: string }
+        source_label: { type: string }
+        destination_label: { type: string }
+        wallet_id: { type: [string, "null"], format: uuid }
+        beneficiary_id: { type: [string, "null"], format: uuid }
+        split_run_id: { type: [string, "null"], format: uuid }
+        provider_reference: { type: string }
+        description: { type: string }
+        failure_reason: { type: string }
+        created_at: { type: string, format: date-time }
+    TransactionReceipt:
+      type: object
+      required: [transaction_id, reference, tx_type, status, amount_kobo, fee_kobo, currency, source, destination, issued_at, transaction_date]
+      properties:
+        transaction_id: { type: string, format: uuid }
+        reference: { type: string }
+        tx_type: { type: string }
+        status: { type: string }
+        amount_kobo: { type: integer, format: int64 }
+        fee_kobo: { type: integer, format: int64 }
+        currency: { type: string }
+        source: { type: string }
+        destination: { type: string }
+        provider_reference: { type: string }
+        split_run_id: { type: [string, "null"], format: uuid }
+        description: { type: string }
+        transaction_date: { type: string, format: date-time }
+        issued_at: { type: string, format: date-time }
+    AdminPayInRequest:
+      type: object
+      required: [user_id, amount_kobo]
+      properties:
+        user_id: { type: string, format: uuid }
+        amount_kobo: { type: integer, format: int64, minimum: 100 }
+    AdminPayInResponse:
+      type: object
+      required: [id, admin_user_id, target_user_id, amount_kobo, provider_reference, environment, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        admin_user_id: { type: string, format: uuid }
+        target_user_id: { type: string, format: uuid }
+        amount_kobo: { type: integer, format: int64 }
+        provider_reference: { type: string }
+        environment: { type: string }
+        status: { type: string, enum: [submitted, confirmed, failed] }
+        salary_receipt_id: { type: [string, "null"], format: uuid }
+        split_run: { $ref: "#/components/schemas/SplitRun" }
+        created_at: { type: string, format: date-time }
 paths:
+  /:
+    get:
+      summary: Redirects to interactive API documentation (/docs)
+      security: []
+      responses:
+        "302":
+          description: Redirect to /docs
   /healthz:
     get:
       summary: Health check with database ping
@@ -666,6 +786,176 @@ paths:
               schema: { $ref: "#/components/schemas/AdminStatsResponse" }
         "403":
           description: Admin role required
+  /v1/salary-receipts:
+    get:
+      summary: List confirmed salary receipts for the authenticated user
+      responses:
+        "200":
+          description: Salary receipts list
+  /v1/split-runs/preview:
+    post:
+      summary: Preview active split rules against an unsplit salary receipt or amount without moving money
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SplitPreviewRequest" }
+      responses:
+        "200":
+          description: Preview allocation breakdown
+        "422":
+          description: No unsplit receipt or invalid amount
+  /v1/split-runs:
+    get:
+      summary: List split execution history for the authenticated user
+      responses:
+        "200":
+          description: List of split runs
+    post:
+      summary: Run Now — split oldest eligible unsplit salary receipt manually (Idempotency-Key required)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunNowRequest" }
+      responses:
+        "201":
+          description: Split run created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SplitRun" }
+        "403":
+          description: KYC approval required
+        "409":
+          description: No eligible unsplit salary receipt or already split
+  /v1/split-runs/{id}:
+    get:
+      summary: Get full snapshotted breakdown of a split run
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Split run details with lines
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SplitRun" }
+        "404":
+          description: Not found
+  /v1/transactions:
+    get:
+      summary: Cursor-paginated, filterable, searchable transaction history
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: type
+          in: query
+          schema: { type: string, enum: [salary_received, wallet_allocation, beneficiary_transfer, wallet_to_salary, fee, reversal] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, retrying, successful, failed, reversed] }
+        - name: wallet_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: beneficiary_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated transactions list with next_cursor
+  /v1/transactions/{id}:
+    get:
+      summary: Get single transaction detail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Transaction detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transaction" }
+        "404":
+          description: Not found
+  /v1/transactions/{id}/receipt:
+    get:
+      summary: Get authoritative JSON receipt for a completed transaction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: JSON transaction receipt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransactionReceipt" }
+        "404":
+          description: Not found
+        "409":
+          description: Receipt only available for completed transactions
+  /v1/admin/payins:
+    get:
+      summary: List admin-initiated salary pay-ins (admin role required)
+      responses:
+        "200":
+          description: Admin pay-in history
+        "403":
+          description: Admin role required
+    post:
+      summary: Initiate a sandbox salary pay-in to a verified user's active collection account via the real provider webhook flow (Idempotency-Key required)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminPayInRequest" }
+      responses:
+        "201":
+          description: Pay-in submitted and processed via webhook
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPayInResponse" }
+        "403":
+          description: Admin role required
+        "422":
+          description: Target user not verified or lacks active collection account
+  /webhooks/paystack:
+    post:
+      summary: Paystack webhook handler (charge.success, transfer.success, transfer.failed, transfer.reversed)
+      security: []
+      responses:
+        "200":
+          description: Webhook processed or deduplicated
+        "401":
+          description: Invalid X-Paystack-Signature
   /webhooks/dojah:
     post:
       summary: Dojah KYC asynchronous status webhook
