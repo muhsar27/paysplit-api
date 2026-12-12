@@ -13,6 +13,27 @@ servers:
     description: Local development
 security:
   - bearerAuth: []
+tags:
+  - name: Profile & Account
+    description: Current user profile, expected salary date, notification preferences, and data export.
+  - name: KYC & Salary Account
+    description: Regional identity verification (BVN/NIN), liveness checks, dedicated salary collection account, and salary receipts.
+  - name: Wallets
+    description: Internal savings wallets with ledger-derived balances, targets, and move-to-salary transfers.
+  - name: Beneficiaries
+    description: External payout recipients, bank account name resolution, and masked account management.
+  - name: Split Rules
+    description: Deterministic priority-ordered salary split rules and rule lifecycle controls.
+  - name: Split Runs
+    description: Dry-run split previews, manual Run Now execution, and snapshotted execution history.
+  - name: Dashboard, Transactions & Reports
+    description: Financial summary dashboard, cursor-paginated transaction history, JSON/PDF receipts, and CSV/PDF/JSON statements.
+  - name: Notifications
+    description: In-app notification inbox and read state updates.
+  - name: Admin
+    description: Administrator-only platform statistics, user inspection, sandbox salary pay-ins, and ledger reconciliation.
+  - name: Webhooks & System
+    description: Payment/KYC provider webhooks, internal scheduler tick, health check, and API documentation routes.
 components:
   securitySchemes:
     bearerAuth:
@@ -378,6 +399,7 @@ components:
 paths:
   /:
     get:
+      tags: [Webhooks & System]
       summary: Redirects to interactive API documentation (/docs)
       security: []
       responses:
@@ -385,6 +407,7 @@ paths:
           description: Redirect to /docs
   /healthz:
     get:
+      tags: [Webhooks & System]
       summary: Health check with database ping
       security: []
       responses:
@@ -397,6 +420,7 @@ paths:
           description: Database unavailable
   /openapi.yaml:
     get:
+      tags: [Webhooks & System]
       summary: Raw OpenAPI 3.1 specification
       security: []
       responses:
@@ -404,6 +428,7 @@ paths:
           description: OpenAPI YAML document
   /docs:
     get:
+      tags: [Webhooks & System]
       summary: Interactive API documentation viewer
       security: []
       responses:
@@ -411,6 +436,7 @@ paths:
           description: HTML documentation page
   /v1/me:
     get:
+      tags: [Profile & Account]
       summary: Get current authenticated user profile, KYC status, eligibility and salary account summary
       responses:
         "200":
@@ -425,6 +451,7 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
   /v1/me/profile:
     patch:
+      tags: [Profile & Account]
       summary: Update profile (first name, last name, country, phone)
       requestBody:
         required: true
@@ -441,6 +468,7 @@ paths:
           description: Validation error
   /v1/me/salary-date:
     put:
+      tags: [Profile & Account]
       summary: Set or update expected monthly salary day (1-31, clamped to month end in Africa/Lagos)
       requestBody:
         required: true
@@ -457,23 +485,27 @@ paths:
           description: Validation error
   /v1/me/notification-prefs:
     get:
+      tags: [Profile & Account]
       summary: Get optional notification preferences (mandatory security/financial notices are always enabled)
       responses:
         "200":
           description: Notification preferences
     put:
+      tags: [Profile & Account]
       summary: Update optional notification preferences (upcoming split reminders, monthly summary)
       responses:
         "200":
           description: Updated notification preferences
   /v1/me/export:
     get:
+      tags: [Profile & Account]
       summary: Export authenticated user's PaySplit data (masked sensitive fields)
       responses:
         "200":
           description: JSON user data export
   /v1/dashboard:
     get:
+      tags: ["Dashboard, Transactions & Reports"]
       summary: Financial summary dashboard (collection account, period salary, allocations, wallet balances, next expected date, recent activity, setup prompts)
       parameters:
         - name: from
@@ -487,12 +519,14 @@ paths:
           description: Dashboard summary
   /v1/notifications:
     get:
+      tags: [Notifications]
       summary: List in-app notifications for authenticated user
       responses:
         "200":
           description: Notification list
   /v1/notifications/{id}/read:
     post:
+      tags: [Notifications]
       summary: Mark a notification as read
       parameters:
         - name: id
@@ -506,6 +540,7 @@ paths:
           description: Not found
   /v1/statements:
     get:
+      tags: ["Dashboard, Transactions & Reports"]
       summary: Download reconciled account statement in CSV, PDF, or JSON format
       parameters:
         - name: format
@@ -522,6 +557,7 @@ paths:
           description: Account statement in requested format
   /v1/kyc:
     get:
+      tags: [KYC & Salary Account]
       summary: Get current user KYC verification status
       responses:
         "200":
@@ -531,6 +567,7 @@ paths:
               schema: { $ref: "#/components/schemas/KYCStatusResponse" }
   /v1/kyc/identity:
     post:
+      tags: [KYC & Salary Account]
       summary: Submit regional identity verification (Nigeria BVN or NIN)
       requestBody:
         required: true
@@ -547,6 +584,7 @@ paths:
           description: Unsupported country or validation error
   /v1/kyc/identity/code:
     post:
+      tags: [KYC & Salary Account]
       summary: Submit optional verification code challenge when required by provider
       requestBody:
         required: true
@@ -561,6 +599,7 @@ paths:
               schema: { $ref: "#/components/schemas/KYCStatusResponse" }
   /v1/kyc/liveness:
     post:
+      tags: [KYC & Salary Account]
       summary: Submit liveness check; approval enqueues dedicated collection account provisioning
       requestBody:
         required: true
@@ -575,6 +614,7 @@ paths:
               schema: { $ref: "#/components/schemas/KYCStatusResponse" }
   /v1/collection-account:
     get:
+      tags: [KYC & Salary Account]
       summary: Get dedicated salary collection account details and ledger-derived balance
       responses:
         "200":
@@ -583,6 +623,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CollectionAccountResponse" }
     post:
+      tags: [KYC & Salary Account]
       summary: Trigger or retry collection account provisioning for KYC-approved user
       responses:
         "200":
@@ -594,11 +635,13 @@ paths:
           description: KYC approval required
   /v1/wallets:
     get:
+      tags: [Wallets]
       summary: List user's active wallets with ledger-derived balances
       responses:
         "200":
           description: List of wallets
     post:
+      tags: [Wallets]
       summary: Create a savings wallet (allowed before KYC approval)
       requestBody:
         required: true
@@ -613,6 +656,7 @@ paths:
               schema: { $ref: "#/components/schemas/Wallet" }
   /v1/wallets/{id}:
     get:
+      tags: [Wallets]
       summary: Get wallet detail, balance, target progress, and linked split rule
       parameters:
         - name: id
@@ -628,6 +672,7 @@ paths:
         "404":
           description: Not found
     patch:
+      tags: [Wallets]
       summary: Update wallet name, category, target amount, or description
       parameters:
         - name: id
@@ -646,6 +691,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Wallet" }
     delete:
+      tags: [Wallets]
       summary: Soft-delete wallet (blocked if balance > 0 or pending transactions exist)
       parameters:
         - name: id
@@ -659,6 +705,7 @@ paths:
           description: Wallet has non-zero balance or pending items
   /v1/wallets/{id}/move-to-salary:
     post:
+      tags: [Wallets]
       summary: Move funds from an internal wallet back to the user's dedicated salary collection account (KYC-gated, Idempotency-Key required)
       parameters:
         - name: id
@@ -678,6 +725,7 @@ paths:
           description: Insufficient wallet balance or invalid amount
   /v1/beneficiaries/lookup:
     post:
+      tags: [Beneficiaries]
       summary: Resolve bank account name via payment provider before saving beneficiary
       requestBody:
         required: true
@@ -692,11 +740,13 @@ paths:
               schema: { $ref: "#/components/schemas/BeneficiaryLookupResponse" }
   /v1/beneficiaries:
     get:
+      tags: [Beneficiaries]
       summary: List user's beneficiaries (account numbers masked)
       responses:
         "200":
           description: List of beneficiaries
     post:
+      tags: [Beneficiaries]
       summary: Add a beneficiary and register payout recipient (allowed before KYC approval)
       requestBody:
         required: true
@@ -711,6 +761,7 @@ paths:
               schema: { $ref: "#/components/schemas/Beneficiary" }
   /v1/beneficiaries/{id}:
     get:
+      tags: [Beneficiaries]
       summary: Get beneficiary details and linked split rule
       parameters:
         - name: id
@@ -726,6 +777,7 @@ paths:
         "404":
           description: Not found
     patch:
+      tags: [Beneficiaries]
       summary: Update beneficiary details (revalidates recipient when bank/account changes)
       parameters:
         - name: id
@@ -744,6 +796,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Beneficiary" }
     delete:
+      tags: [Beneficiaries]
       summary: Soft-delete beneficiary while preserving historical transactions
       parameters:
         - name: id
@@ -755,6 +808,7 @@ paths:
           description: Beneficiary soft-deleted
   /v1/split-rules:
     get:
+      tags: [Split Rules]
       summary: List split rules in deterministic priority order (optional status filter)
       parameters:
         - name: status
@@ -765,6 +819,7 @@ paths:
         "200":
           description: List of split rules
     post:
+      tags: [Split Rules]
       summary: Create a split rule (draft allowed before KYC; activation requires KYC approval; max one rule per destination)
       requestBody:
         required: true
@@ -783,6 +838,7 @@ paths:
           description: Destination already has a split rule
   /v1/split-rules/{id}:
     get:
+      tags: [Split Rules]
       summary: Get split rule details
       parameters:
         - name: id
@@ -798,6 +854,7 @@ paths:
         "404":
           description: Not found
     patch:
+      tags: [Split Rules]
       summary: Update split rule name, allocation method/value, or priority
       parameters:
         - name: id
@@ -813,6 +870,7 @@ paths:
         "200":
           description: Split rule updated
     delete:
+      tags: [Split Rules]
       summary: Soft-delete split rule while preserving historical execution records
       parameters:
         - name: id
@@ -824,6 +882,7 @@ paths:
           description: Split rule soft-deleted
   /v1/split-rules/{id}/activate:
     post:
+      tags: [Split Rules]
       summary: Activate a draft or paused split rule (requires KYC approval)
       parameters:
         - name: id
@@ -837,6 +896,7 @@ paths:
           description: KYC approval required
   /v1/split-rules/{id}/pause:
     post:
+      tags: [Split Rules]
       summary: Pause an active split rule
       parameters:
         - name: id
@@ -848,6 +908,7 @@ paths:
           description: Split rule paused
   /v1/split-rules/{id}/resume:
     post:
+      tags: [Split Rules]
       summary: Resume a paused split rule (requires KYC approval)
       parameters:
         - name: id
@@ -861,6 +922,7 @@ paths:
           description: KYC approval required
   /v1/admin/stats:
     get:
+      tags: [Admin]
       summary: Platform-wide user and confirmed salary statistics (admin role required)
       responses:
         "200":
@@ -872,12 +934,14 @@ paths:
           description: Admin role required
   /v1/salary-receipts:
     get:
+      tags: [KYC & Salary Account]
       summary: List confirmed salary receipts for the authenticated user
       responses:
         "200":
           description: Salary receipts list
   /v1/split-runs/preview:
     post:
+      tags: [Split Runs]
       summary: Preview active split rules against an unsplit salary receipt or amount without moving money
       requestBody:
         required: false
@@ -891,11 +955,13 @@ paths:
           description: No unsplit receipt or invalid amount
   /v1/split-runs:
     get:
+      tags: [Split Runs]
       summary: List split execution history for the authenticated user
       responses:
         "200":
           description: List of split runs
     post:
+      tags: [Split Runs]
       summary: Run Now — split oldest eligible unsplit salary receipt manually (Idempotency-Key required)
       parameters:
         - name: Idempotency-Key
@@ -919,6 +985,7 @@ paths:
           description: No eligible unsplit salary receipt or already split
   /v1/split-runs/{id}:
     get:
+      tags: [Split Runs]
       summary: Get full snapshotted breakdown of a split run
       parameters:
         - name: id
@@ -935,6 +1002,7 @@ paths:
           description: Not found
   /v1/transactions:
     get:
+      tags: ["Dashboard, Transactions & Reports"]
       summary: Cursor-paginated, filterable, searchable transaction history
       parameters:
         - name: cursor
@@ -969,6 +1037,7 @@ paths:
           description: Paginated transactions list with next_cursor
   /v1/transactions/{id}:
     get:
+      tags: ["Dashboard, Transactions & Reports"]
       summary: Get single transaction detail
       parameters:
         - name: id
@@ -985,6 +1054,7 @@ paths:
           description: Not found
   /v1/transactions/{id}/receipt:
     get:
+      tags: ["Dashboard, Transactions & Reports"]
       summary: Get authoritative transaction receipt in JSON or PDF format
       parameters:
         - name: id
@@ -1003,6 +1073,7 @@ paths:
           description: Receipt only available for completed transactions
   /v1/admin/users:
     get:
+      tags: [Admin]
       summary: List platform users with KYC status and salary pay-in eligibility (admin role required)
       parameters:
         - name: q
@@ -1018,6 +1089,7 @@ paths:
           description: Admin role required
   /v1/admin/users/{id}:
     get:
+      tags: [Admin]
       summary: Inspect user detail including KYC, collection account, wallets, masked beneficiaries, split rules, and split runs (admin role required)
       parameters:
         - name: id
@@ -1033,6 +1105,7 @@ paths:
           description: User not found
   /v1/admin/salary-transactions:
     get:
+      tags: [Admin]
       summary: Platform-wide salary receipts with filters (admin role required)
       parameters:
         - name: user_id
@@ -1051,6 +1124,7 @@ paths:
           description: Admin role required
   /v1/admin/reconciliation:
     get:
+      tags: [Admin]
       summary: List transfer reconciliation issues and global ledger invariant check (admin role required)
       responses:
         "200":
@@ -1059,6 +1133,7 @@ paths:
           description: Admin role required
   /internal/scheduler/tick:
     post:
+      tags: [Webhooks & System]
       summary: Secret-protected idempotent scheduler tick (stale job recovery, unsplit receipt sweep, upcoming reminders, monthly summary, reconciliation)
       security: []
       parameters:
@@ -1073,6 +1148,7 @@ paths:
           description: Invalid scheduler secret
   /v1/admin/payins:
     get:
+      tags: [Admin]
       summary: List admin-initiated salary pay-ins (admin role required)
       responses:
         "200":
@@ -1080,6 +1156,7 @@ paths:
         "403":
           description: Admin role required
     post:
+      tags: [Admin]
       summary: Initiate a sandbox salary pay-in to a verified user's active collection account via the real provider webhook flow (Idempotency-Key required)
       parameters:
         - name: Idempotency-Key
@@ -1103,6 +1180,7 @@ paths:
           description: Target user not verified or lacks active collection account
   /webhooks/paystack:
     post:
+      tags: [Webhooks & System]
       summary: Paystack webhook handler (charge.success, transfer.success, transfer.failed, transfer.reversed)
       security: []
       responses:
@@ -1112,6 +1190,7 @@ paths:
           description: Invalid X-Paystack-Signature
   /webhooks/dojah:
     post:
+      tags: [Webhooks & System]
       summary: Dojah KYC asynchronous status webhook
       security: []
       responses:
