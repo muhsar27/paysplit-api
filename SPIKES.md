@@ -162,4 +162,8 @@ Auth headers: `AppId: <DOJAH_APP_ID>`, `Authorization: <DOJAH_SECRET_KEY>`.
   ```
   LOCAL /healthz HTTP 200: {"db":"ok","service":"paysplit-api","stage":"m0-hello-world","status":"ok"}
   ```
-- **Render live deploy:** Pending Render dashboard connection to `muhsar27/paysplit-api` (Docker runtime, `DATABASE_URL` env var set in Render dashboard, health check path `/healthz`). Once connected, we will verify `GET https://<service>.onrender.com/healthz` -> HTTP 200 before starting M1.
+- **Render live deploy:** Verified live on Render (`https://paysplit-api-q6yl.onrender.com/healthz`):
+  ```
+  LIVE RENDER /healthz HTTP 200
+  {"db":"ok","service":"paysplit-api","stage":"m0-hello-world","status":"ok"}
+  ```
