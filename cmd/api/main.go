@@ -53,6 +53,12 @@ func main() {
 
 	srv := httpx.NewServer(cfg, store, verifier, kycRouter, paystackAdapter, logger, paysplit.OpenAPISpec)
 
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	defer workerCancel()
+	if srv.Worker != nil {
+		go srv.Worker.RunLoop(workerCtx, 3*time.Second)
+	}
+
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Router(),
@@ -70,6 +76,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	workerCancel()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()

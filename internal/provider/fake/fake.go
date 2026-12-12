@@ -1,8 +1,11 @@
 package fake
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 
@@ -110,6 +113,7 @@ type PaymentFake struct {
 	mu                sync.Mutex
 	ProvisionFails    bool
 	TimeoutOnTransfer bool
+	RejectTransfer    bool
 	Transfers         map[string]provider.TransferResult
 	TransferCallCount int
 	VerifyCallCount   int
@@ -133,6 +137,11 @@ func (f *PaymentFake) ProvisionCollectionAccount(_ context.Context, in provider.
 	if len(short) > 8 {
 		short = short[:8]
 	}
+	// Derive unique 10-digit sandbox NUBAN from userID hex
+	var sum uint64
+	for i := 0; i < len(in.UserID); i++ {
+		sum = sum*31 + uint64(in.UserID[i])
+	}
 	return provider.CollectionAccountResult{
 		Provider:             f.Name(),
 		ProviderCustomerCode: "CUS_FAKE_" + short,
@@ -140,12 +149,42 @@ func (f *PaymentFake) ProvisionCollectionAccount(_ context.Context, in provider.
 		ProvisioningMode:     "sandbox_simulated",
 		BankName:             "Fake Test Bank",
 		BankCode:             "999",
-		AccountNumber:        "99" + fmt.Sprintf("%08d", len(in.Email)*12345%100000000),
+		AccountNumber:        fmt.Sprintf("99%08d", sum%100000000),
 		AccountName:          "PAYSPLIT / " + in.FirstName + " " + in.LastName,
 	}, nil
 }
 
-func (f *PaymentFake) PayIn(_ context.Context, _ provider.PayInInput) error { return nil }
+func (f *PaymentFake) PayIn(ctx context.Context, in provider.PayInInput) error {
+	if in.WebhookTargetURL == "" {
+		return nil
+	}
+	raw, _ := json.Marshal(provider.PaymentWebhookEvent{
+		EventKey:          "charge.success:" + in.Reference,
+		EventType:         "salary_credit",
+		ProviderReference: in.Reference,
+		AccountNumber:     in.AccountNumber,
+		AmountKobo:        in.AmountKobo,
+		FeeKobo:           0,
+		Currency:          "NGN",
+		Environment:       "test",
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, in.WebhookTargetURL, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Fake-Signature", "valid")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("webhook http %d: %s", resp.StatusCode, string(b))
+	}
+	return nil
+}
 
 func (f *PaymentFake) CreateRecipient(_ context.Context, in provider.CreateRecipientInput) (provider.RecipientResult, error) {
 	return provider.RecipientResult{
@@ -167,6 +206,9 @@ func (f *PaymentFake) Transfer(_ context.Context, in provider.TransferInput) (pr
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.TransferCallCount++
+	if f.RejectTransfer {
+		return provider.TransferResult{}, fmt.Errorf("%w: forced failure", provider.ErrProviderRejected)
+	}
 	res := provider.TransferResult{
 		Reference:            in.Reference,
 		ProviderTransferCode: "TRF_FAKE_" + in.Reference,
@@ -190,6 +232,13 @@ func (f *PaymentFake) VerifyTransfer(_ context.Context, reference string) (provi
 	return res, nil
 }
 
-func (f *PaymentFake) HandleWebhook(_ context.Context, _ []byte, _ http.Header) (provider.PaymentWebhookEvent, error) {
-	return provider.PaymentWebhookEvent{}, nil
+func (f *PaymentFake) HandleWebhook(_ context.Context, rawBody []byte, headers http.Header) (provider.PaymentWebhookEvent, error) {
+	if headers.Get("X-Fake-Signature") != "valid" {
+		return provider.PaymentWebhookEvent{}, provider.ErrInvalidWebhookSig
+	}
+	var evt provider.PaymentWebhookEvent
+	if err := json.Unmarshal(rawBody, &evt); err != nil {
+		return provider.PaymentWebhookEvent{}, err
+	}
+	return evt, nil
 }

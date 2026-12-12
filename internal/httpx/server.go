@@ -13,25 +13,28 @@ import (
 	"github.com/muhsar27/paysplit-api/internal/config"
 	"github.com/muhsar27/paysplit-api/internal/db"
 	"github.com/muhsar27/paysplit-api/internal/provider"
+	"github.com/muhsar27/paysplit-api/internal/worker"
 )
 
 // Server wires all HTTP routes, middleware, and dependencies.
 type Server struct {
-	Cfg           config.Config
-	Store         *db.Store
-	Verifier      TokenVerifier
-	KYCRouter     *provider.RegionRouter
-	Payments      provider.PaymentProvider
-	Logger        *slog.Logger
-	OpenAPISpec   []byte
-	NowFn         func() time.Time
+	Cfg         config.Config
+	Store       *db.Store
+	Verifier    TokenVerifier
+	KYCRouter   *provider.RegionRouter
+	Payments    provider.PaymentProvider
+	Engine      *worker.Engine
+	Worker      *worker.Worker
+	Logger      *slog.Logger
+	OpenAPISpec []byte
+	NowFn       func() time.Time
 }
 
 func NewServer(cfg config.Config, store *db.Store, verifier TokenVerifier, kycRouter *provider.RegionRouter, payments provider.PaymentProvider, logger *slog.Logger, openAPISpec []byte) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Server{
+	s := &Server{
 		Cfg:         cfg,
 		Store:       store,
 		Verifier:    verifier,
@@ -41,6 +44,11 @@ func NewServer(cfg config.Config, store *db.Store, verifier TokenVerifier, kycRo
 		OpenAPISpec: openAPISpec,
 		NowFn:       time.Now,
 	}
+	if store != nil && payments != nil {
+		s.Engine = worker.NewEngine(store, payments, logger)
+		s.Worker = worker.NewWorker("", s.Engine, s.ProvisionForWorker, logger)
+	}
+	return s
 }
 
 func (s *Server) Router() chi.Router {
@@ -51,10 +59,14 @@ func (s *Server) Router() chi.Router {
 	r.Use(loggingMiddleware(s.Logger))
 
 	// Public & Ops routes
+	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/docs", http.StatusFound)
+	})
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/openapi.yaml", s.handleOpenAPISpec)
 	r.Get("/docs", s.handleDocs)
 	r.Post("/webhooks/dojah", s.handleDojahWebhook)
+	r.Post("/webhooks/paystack", s.handlePaystackWebhook)
 
 	// Authenticated API v1
 	r.Route("/v1", func(r chi.Router) {
@@ -65,13 +77,14 @@ func (s *Server) Router() chi.Router {
 		r.Patch("/me/profile", s.handleUpdateProfile)
 		r.Put("/me/salary-date", s.handleUpdateSalaryDate)
 
-		// KYC & Dedicated Collection Account
+		// KYC, Dedicated Collection Account & Salary Receipts
 		r.Get("/kyc", s.handleGetKYC)
 		r.Post("/kyc/identity", s.handleKYCIdentity)
 		r.Post("/kyc/identity/code", s.handleKYCIdentityCode)
 		r.Post("/kyc/liveness", s.handleKYCLiveness)
 		r.Get("/collection-account", s.handleGetCollectionAccount)
 		r.Post("/collection-account", s.handleProvisionCollectionAccount)
+		r.Get("/salary-receipts", s.handleListSalaryReceipts)
 
 		// Wallets CRUD
 		r.Get("/wallets", s.handleListWallets)
@@ -98,10 +111,23 @@ func (s *Server) Router() chi.Router {
 		r.Post("/split-rules/{id}/pause", s.handlePauseSplitRule)
 		r.Post("/split-rules/{id}/resume", s.handleResumeSplitRule)
 
+		// Split Runs (Preview, Run Now, History, Detail)
+		r.Post("/split-runs/preview", s.handlePreviewSplitRun)
+		r.Get("/split-runs", s.handleListSplitRuns)
+		r.Post("/split-runs", s.handleRunNow)
+		r.Get("/split-runs/{id}", s.handleGetSplitRun)
+
+		// Transaction History & JSON Receipts
+		r.Get("/transactions", s.handleListTransactions)
+		r.Get("/transactions/{id}", s.handleGetTransaction)
+		r.Get("/transactions/{id}/receipt", s.handleGetTransactionReceipt)
+
 		// Admin (server-controlled admin role required)
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(s.requireAdmin)
 			r.Get("/stats", s.handleAdminStats)
+			r.Get("/payins", s.handleListAdminPayIns)
+			r.Post("/payins", s.handleAdminPayIn)
 		})
 	})
 
