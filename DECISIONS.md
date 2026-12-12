@@ -42,3 +42,18 @@ Logged continuously per Working Rule 0.4.
 - **Decision:** Deliver emails via Mailtrap SMTP behind the `Mailer` interface with per-second pacing and exponential retry backoff in the `notify` worker.
 - **Why:** Proved in M0 spike that Mailtrap free testing tier returns HTTP 429 (`Too many emails per second`) on rapid back-to-back sends.
 
+## D-011: Milestone Branching Workflow
+- **Decision:** Keep M0 commit `7f936c2` on `main` as baseline; develop every subsequent milestone on dedicated branches (`feat/m1-foundation`, `feat/m2-engine`, `feat/m3-completion`) and merge via PR rather than pushing directly to `main`.
+- **Why:** Keeps `main` reviewable and ensures clean milestone-by-milestone code review.
+
+## D-012: Typed `pgx/v5` Store Alongside `sqlc.yaml`
+- **Decision:** Keep `sqlc.yaml` and `sql/queries/m1.sql` in sync with `migrations/` while implementing `internal/db/store.go` as explicit, strongly-typed `pgx/v5` SQL queries (zero ORM).
+- **Why:** Prebuilt `sqlc` Windows binaries fail with `0xC0000135` (missing MinGW runtime DLLs) on this workstation and compiling `sqlc` from source exceeds the host's ~900 MB free virtual commit memory. Explicit typed `pgx/v5` queries preserve zero-ORM SQL clarity and compile cleanly on both Windows and Render.
+
+## D-013: Embedded Goose-Compatible Migration Runner
+- **Decision:** Keep all SQL migrations in standard `goose` format (`-- +goose Up` / `-- +goose Down`) tracked in `goose_db_version`, executed directly via `pgx/v5` in `internal/db/migrate.go` rather than importing `pressly/goose/v3` as a Go library.
+- **Why:** Importing `goose/v3` forces `go mod tidy` to pull `modernc.org/sqlite` (~250 MB) and other unused drivers, which exhausted the workstation's remaining disk space (0.48 GB free). Running the same goose SQL files via `pgx/v5` keeps `go.mod` to 4 minimal dependencies while remaining 100% compatible with the `goose` CLI.
+
+
+
+
