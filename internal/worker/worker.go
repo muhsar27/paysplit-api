@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/muhsar27/paysplit-api/internal/db"
+	"github.com/muhsar27/paysplit-api/internal/notify"
 	"github.com/muhsar27/paysplit-api/internal/provider"
 )
 
@@ -31,10 +32,11 @@ type OutboxJob struct {
 
 // Worker claims transactional outbox rows using FOR UPDATE SKIP LOCKED and processes them safely.
 type Worker struct {
-	ID       string
-	Engine   *Engine
+	ID          string
+	Engine      *Engine
+	Notifier    *notify.Service
 	ProvisionFn func(ctx context.Context, userID uuid.UUID, requestID string) error
-	Logger   *slog.Logger
+	Logger      *slog.Logger
 	BaseBackoff time.Duration
 }
 
@@ -230,6 +232,26 @@ func (w *Worker) dispatch(ctx context.Context, job OutboxJob) error {
 			return nil
 		}
 		return w.ProvisionFn(ctx, uid, "outbox:"+job.ID.String())
+
+	case JobTypeSendEmail:
+		if w.Notifier == nil {
+			return nil
+		}
+		var p struct {
+			UserID   string `json:"user_id"`
+			EventKey string `json:"event_key"`
+			To       string `json:"to"`
+			Subject  string `json:"subject"`
+			Body     string `json:"body"`
+		}
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return nil
+		}
+		uid, err := uuid.Parse(p.UserID)
+		if err != nil {
+			return nil
+		}
+		return w.Notifier.DeliverEmail(ctx, uid, p.EventKey, p.To, p.Subject, p.Body)
 
 	default:
 		w.Logger.Warn("unknown outbox job type", "job_type", job.JobType, "job_id", job.ID)

@@ -30,6 +30,15 @@ type Config struct {
 	DojahBaseURL       string
 	DojahWebhookSecret string
 
+	MailtrapSMTPHost string
+	MailtrapSMTPPort string
+	MailtrapSMTPUser string
+	MailtrapSMTPPass string
+	MailFrom         string
+
+	SchedulerSecret string
+	SentryDSN       string
+
 	CORSAllowOrigins []string
 	PIIEncryptionKey []byte // 32 bytes for AES-256-GCM when configured
 }
@@ -76,6 +85,13 @@ func Load() (Config, error) {
 		DojahSecretKey:     strings.TrimSpace(os.Getenv("DOJAH_SECRET_KEY")),
 		DojahBaseURL:       strings.TrimRight(envOr("DOJAH_BASE_URL", "https://sandbox.dojah.io"), "/"),
 		DojahWebhookSecret: strings.TrimSpace(os.Getenv("DOJAH_WEBHOOK_SECRET")),
+		MailtrapSMTPHost:   strings.TrimSpace(os.Getenv("MAILTRAP_SMTP_HOST")),
+		MailtrapSMTPPort:   envOr("MAILTRAP_SMTP_PORT", "2525"),
+		MailtrapSMTPUser:   strings.TrimSpace(os.Getenv("MAILTRAP_SMTP_USER")),
+		MailtrapSMTPPass:   strings.TrimSpace(os.Getenv("MAILTRAP_SMTP_PASS")),
+		MailFrom:           envOr("MAIL_FROM", "no-reply@paysplit.test"),
+		SchedulerSecret:    strings.TrimSpace(os.Getenv("SCHEDULER_SECRET")),
+		SentryDSN:          strings.TrimSpace(os.Getenv("SENTRY_DSN")),
 	}
 
 	if cfg.DatabaseURL == "" {

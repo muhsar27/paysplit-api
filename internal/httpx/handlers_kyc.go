@@ -14,6 +14,7 @@ import (
 	"github.com/muhsar27/paysplit-api/internal/db"
 	"github.com/muhsar27/paysplit-api/internal/eligibility"
 	"github.com/muhsar27/paysplit-api/internal/ledger"
+	"github.com/muhsar27/paysplit-api/internal/notify"
 	"github.com/muhsar27/paysplit-api/internal/pii"
 	"github.com/muhsar27/paysplit-api/internal/provider"
 )
@@ -402,6 +403,17 @@ func (s *Server) handleKYCLiveness(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.ProvisionCollectionAccountForUser(r.Context(), au.ID, RequestIDFromContext(r.Context())); err != nil {
 			s.Logger.Warn("immediate collection account provisioning failed; outbox will retry", "user_id", au.ID, "err", err)
 		}
+	}
+	if s.Notifier != nil {
+		_ = s.Notifier.Emit(r.Context(), s.Store.Pool, notify.Event{
+			UserID:      au.ID,
+			Email:       au.Email,
+			EventKey:    "kyc_result:" + updated.ID.String() + ":" + updated.OverallStatus,
+			Category:    notify.CategoryVerificationResult,
+			IsMandatory: true,
+			Title:       "Identity verification update: " + updated.OverallStatus,
+			Body:        "Your PaySplit KYC verification status is now: " + updated.OverallStatus,
+		})
 	}
 
 	writeJSON(w, http.StatusOK, mapKYCResponse(updated))

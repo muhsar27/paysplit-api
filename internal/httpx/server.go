@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/muhsar27/paysplit-api/internal/config"
 	"github.com/muhsar27/paysplit-api/internal/db"
+	"github.com/muhsar27/paysplit-api/internal/notify"
 	"github.com/muhsar27/paysplit-api/internal/provider"
 	"github.com/muhsar27/paysplit-api/internal/worker"
 )
@@ -23,8 +24,10 @@ type Server struct {
 	Verifier    TokenVerifier
 	KYCRouter   *provider.RegionRouter
 	Payments    provider.PaymentProvider
+	Notifier    *notify.Service
 	Engine      *worker.Engine
 	Worker      *worker.Worker
+	KYCLimiter  *RateLimiter
 	Logger      *slog.Logger
 	OpenAPISpec []byte
 	NowFn       func() time.Time
@@ -40,13 +43,23 @@ func NewServer(cfg config.Config, store *db.Store, verifier TokenVerifier, kycRo
 		Verifier:    verifier,
 		KYCRouter:   kycRouter,
 		Payments:    payments,
+		KYCLimiter:  NewRateLimiter(20, time.Minute),
 		Logger:      logger,
 		OpenAPISpec: openAPISpec,
 		NowFn:       time.Now,
 	}
+	if store != nil {
+		var mailer notify.Mailer = &notify.NoopMailer{}
+		if cfg.MailtrapSMTPHost != "" && cfg.MailtrapSMTPUser != "" && cfg.MailtrapSMTPPass != "" {
+			mailer = notify.NewMailtrapSMTPMailer(cfg.MailtrapSMTPHost, cfg.MailtrapSMTPPort, cfg.MailtrapSMTPUser, cfg.MailtrapSMTPPass, cfg.MailFrom)
+		}
+		s.Notifier = notify.NewService(store.Pool, mailer, logger)
+	}
 	if store != nil && payments != nil {
 		s.Engine = worker.NewEngine(store, payments, logger)
+		s.Engine.Notifier = s.Notifier
 		s.Worker = worker.NewWorker("", s.Engine, s.ProvisionForWorker, logger)
+		s.Worker.Notifier = s.Notifier
 	}
 	return s
 }
@@ -67,31 +80,44 @@ func (s *Server) Router() chi.Router {
 	r.Get("/docs", s.handleDocs)
 	r.Post("/webhooks/dojah", s.handleDojahWebhook)
 	r.Post("/webhooks/paystack", s.handlePaystackWebhook)
+	r.Post("/internal/scheduler/tick", s.handleSchedulerTick)
 
 	// Authenticated API v1
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(s.requireAuth)
 
-		// Me & Profile
+		// Me, Profile, Preferences & Export
 		r.Get("/me", s.handleGetMe)
 		r.Patch("/me/profile", s.handleUpdateProfile)
 		r.Put("/me/salary-date", s.handleUpdateSalaryDate)
+		r.Get("/me/notification-prefs", s.handleGetNotificationPrefs)
+		r.Put("/me/notification-prefs", s.handleUpdateNotificationPrefs)
+		r.Get("/me/export", s.handleExportUserData)
 
-		// KYC, Dedicated Collection Account & Salary Receipts
-		r.Get("/kyc", s.handleGetKYC)
-		r.Post("/kyc/identity", s.handleKYCIdentity)
-		r.Post("/kyc/identity/code", s.handleKYCIdentityCode)
-		r.Post("/kyc/liveness", s.handleKYCLiveness)
+		// Dashboard & Notifications
+		r.Get("/dashboard", s.handleDashboard)
+		r.Get("/notifications", s.handleListNotifications)
+		r.Post("/notifications/{id}/read", s.handleReadNotification)
+
+		// KYC (rate-limited), Dedicated Collection Account & Salary Receipts
+		r.Group(func(r chi.Router) {
+			r.Use(s.KYCLimiter.Middleware)
+			r.Get("/kyc", s.handleGetKYC)
+			r.Post("/kyc/identity", s.handleKYCIdentity)
+			r.Post("/kyc/identity/code", s.handleKYCIdentityCode)
+			r.Post("/kyc/liveness", s.handleKYCLiveness)
+		})
 		r.Get("/collection-account", s.handleGetCollectionAccount)
 		r.Post("/collection-account", s.handleProvisionCollectionAccount)
 		r.Get("/salary-receipts", s.handleListSalaryReceipts)
 
-		// Wallets CRUD
+		// Wallets CRUD + Move to Salary
 		r.Get("/wallets", s.handleListWallets)
 		r.Post("/wallets", s.handleCreateWallet)
 		r.Get("/wallets/{id}", s.handleGetWallet)
 		r.Patch("/wallets/{id}", s.handleUpdateWallet)
 		r.Delete("/wallets/{id}", s.handleDeleteWallet)
+		r.Post("/wallets/{id}/move-to-salary", s.handleWalletMoveToSalary)
 
 		// Beneficiaries CRUD + Lookup
 		r.Post("/beneficiaries/lookup", s.handleLookupBeneficiary)
@@ -117,15 +143,20 @@ func (s *Server) Router() chi.Router {
 		r.Post("/split-runs", s.handleRunNow)
 		r.Get("/split-runs/{id}", s.handleGetSplitRun)
 
-		// Transaction History & JSON Receipts
+		// Transaction History, Receipts (JSON/PDF) & Statements (CSV/PDF/JSON)
 		r.Get("/transactions", s.handleListTransactions)
 		r.Get("/transactions/{id}", s.handleGetTransaction)
 		r.Get("/transactions/{id}/receipt", s.handleGetTransactionReceipt)
+		r.Get("/statements", s.handleStatements)
 
 		// Admin (server-controlled admin role required)
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(s.requireAdmin)
 			r.Get("/stats", s.handleAdminStats)
+			r.Get("/users", s.handleAdminListUsers)
+			r.Get("/users/{id}", s.handleAdminGetUser)
+			r.Get("/salary-transactions", s.handleAdminSalaryTransactions)
+			r.Get("/reconciliation", s.handleAdminReconciliation)
 			r.Get("/payins", s.handleListAdminPayIns)
 			r.Post("/payins", s.handleAdminPayIn)
 		})

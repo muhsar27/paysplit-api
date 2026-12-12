@@ -455,6 +455,71 @@ paths:
               schema: { $ref: "#/components/schemas/UserMeResponse" }
         "422":
           description: Validation error
+  /v1/me/notification-prefs:
+    get:
+      summary: Get optional notification preferences (mandatory security/financial notices are always enabled)
+      responses:
+        "200":
+          description: Notification preferences
+    put:
+      summary: Update optional notification preferences (upcoming split reminders, monthly summary)
+      responses:
+        "200":
+          description: Updated notification preferences
+  /v1/me/export:
+    get:
+      summary: Export authenticated user's PaySplit data (masked sensitive fields)
+      responses:
+        "200":
+          description: JSON user data export
+  /v1/dashboard:
+    get:
+      summary: Financial summary dashboard (collection account, period salary, allocations, wallet balances, next expected date, recent activity, setup prompts)
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Dashboard summary
+  /v1/notifications:
+    get:
+      summary: List in-app notifications for authenticated user
+      responses:
+        "200":
+          description: Notification list
+  /v1/notifications/{id}/read:
+    post:
+      summary: Mark a notification as read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Notification marked read
+        "404":
+          description: Not found
+  /v1/statements:
+    get:
+      summary: Download reconciled account statement in CSV, PDF, or JSON format
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, pdf, json], default: csv }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Account statement in requested format
   /v1/kyc:
     get:
       summary: Get current user KYC verification status
@@ -592,6 +657,25 @@ paths:
           description: Wallet soft-deleted
         "409":
           description: Wallet has non-zero balance or pending items
+  /v1/wallets/{id}/move-to-salary:
+    post:
+      summary: Move funds from an internal wallet back to the user's dedicated salary collection account (KYC-gated, Idempotency-Key required)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Funds moved back to salary collection account
+        "403":
+          description: KYC approval required
+        "422":
+          description: Insufficient wallet balance or invalid amount
   /v1/beneficiaries/lookup:
     post:
       summary: Resolve bank account name via payment provider before saving beneficiary
@@ -901,7 +985,40 @@ paths:
           description: Not found
   /v1/transactions/{id}/receipt:
     get:
-      summary: Get authoritative JSON receipt for a completed transaction
+      summary: Get authoritative transaction receipt in JSON or PDF format
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, pdf], default: json }
+      responses:
+        "200":
+          description: Transaction receipt (JSON or PDF)
+        "404":
+          description: Not found
+        "409":
+          description: Receipt only available for completed transactions
+  /v1/admin/users:
+    get:
+      summary: List platform users with KYC status and salary pay-in eligibility (admin role required)
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: kyc_status
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Platform users list
+        "403":
+          description: Admin role required
+  /v1/admin/users/{id}:
+    get:
+      summary: Inspect user detail including KYC, collection account, wallets, masked beneficiaries, split rules, and split runs (admin role required)
       parameters:
         - name: id
           in: path
@@ -909,14 +1026,51 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200":
-          description: JSON transaction receipt
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TransactionReceipt" }
+          description: Admin user detail
+        "403":
+          description: Admin role required
         "404":
-          description: Not found
-        "409":
-          description: Receipt only available for completed transactions
+          description: User not found
+  /v1/admin/salary-transactions:
+    get:
+      summary: Platform-wide salary receipts with filters (admin role required)
+      parameters:
+        - name: user_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Platform salary receipts
+        "403":
+          description: Admin role required
+  /v1/admin/reconciliation:
+    get:
+      summary: List transfer reconciliation issues and global ledger invariant check (admin role required)
+      responses:
+        "200":
+          description: Reconciliation issues summary
+        "403":
+          description: Admin role required
+  /internal/scheduler/tick:
+    post:
+      summary: Secret-protected idempotent scheduler tick (stale job recovery, unsplit receipt sweep, upcoming reminders, monthly summary, reconciliation)
+      security: []
+      parameters:
+        - name: X-Scheduler-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Scheduler tick summary
+        "401":
+          description: Invalid scheduler secret
   /v1/admin/payins:
     get:
       summary: List admin-initiated salary pay-ins (admin role required)

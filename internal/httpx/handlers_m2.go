@@ -18,6 +18,7 @@ import (
 	"github.com/muhsar27/paysplit-api/internal/db"
 	"github.com/muhsar27/paysplit-api/internal/eligibility"
 	"github.com/muhsar27/paysplit-api/internal/provider"
+	"github.com/muhsar27/paysplit-api/internal/reports"
 	"github.com/muhsar27/paysplit-api/internal/split"
 	"github.com/muhsar27/paysplit-api/internal/worker"
 )
@@ -587,6 +588,35 @@ func (s *Server) handleGetTransactionReceipt(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusConflict, "receipt_unavailable", "receipt is only available for completed transactions", map[string]any{"status": txRec.Status})
 		return
 	}
+
+	issuedAt := s.NowFn().UTC()
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "pdf") {
+		pdfBytes, err := reports.RenderReceiptPDF(reports.ReceiptData{
+			TransactionID:     txRec.ID.String(),
+			Reference:         txRec.Reference,
+			TxType:            txRec.TxType,
+			Status:            txRec.Status,
+			AmountKobo:        txRec.AmountKobo,
+			FeeKobo:           txRec.FeeKobo,
+			Currency:          txRec.Currency,
+			Source:            txRec.SourceLabel,
+			Destination:       txRec.DestinationLabel,
+			ProviderReference: txRec.ProviderReference,
+			Description:       txRec.Description,
+			TransactionDate:   txRec.CreatedAt,
+			IssuedAt:          issuedAt,
+		})
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "failed to render PDF receipt", nil)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="paysplit-receipt-`+txRec.Reference+`.pdf"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(pdfBytes)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"transaction_id":     txRec.ID,
 		"reference":          txRec.Reference,
@@ -601,7 +631,7 @@ func (s *Server) handleGetTransactionReceipt(w http.ResponseWriter, r *http.Requ
 		"split_run_id":       txRec.SplitRunID,
 		"description":        txRec.Description,
 		"transaction_date":   txRec.CreatedAt,
-		"issued_at":          s.NowFn().UTC(),
+		"issued_at":          issuedAt,
 	})
 }
 

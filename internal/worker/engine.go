@@ -13,6 +13,7 @@ import (
 	"github.com/muhsar27/paysplit-api/internal/db"
 	"github.com/muhsar27/paysplit-api/internal/eligibility"
 	"github.com/muhsar27/paysplit-api/internal/ledger"
+	"github.com/muhsar27/paysplit-api/internal/notify"
 	"github.com/muhsar27/paysplit-api/internal/provider"
 	"github.com/muhsar27/paysplit-api/internal/split"
 )
@@ -29,6 +30,7 @@ var (
 type Engine struct {
 	Store    *db.Store
 	Payments provider.PaymentProvider
+	Notifier *notify.Service
 	Logger   *slog.Logger
 }
 
@@ -186,6 +188,19 @@ func (e *Engine) ConfirmSalaryCredit(ctx context.Context, evt provider.PaymentWe
 
 	if err := tx.Commit(ctx); err != nil {
 		return db.SalaryReceipt{}, false, err
+	}
+	if e.Notifier != nil {
+		if u, err := e.Store.GetUserByID(ctx, e.Store.Pool, rec.UserID); err == nil {
+			_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+				UserID:      rec.UserID,
+				Email:       u.Email,
+				EventKey:    "salary_received:" + rec.ID.String(),
+				Category:    notify.CategorySalaryReceived,
+				IsMandatory: true,
+				Title:       "Salary payment confirmed",
+				Body:        fmt.Sprintf("Your salary payment of %d kobo (ref: %s) has been confirmed.", rec.AmountKobo, rec.ProviderReference),
+			})
+		}
 	}
 	return rec, true, nil
 }
@@ -529,6 +544,30 @@ func (e *Engine) ExecuteSplitForReceipt(ctx context.Context, receiptID uuid.UUID
 	if err := tx.Commit(ctx); err != nil {
 		return db.SplitRun{}, false, err
 	}
+	if e.Notifier != nil {
+		_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+			UserID:      rec.UserID,
+			Email:       user.Email,
+			EventKey:    "split_result:" + run.ID.String(),
+			Category:    notify.CategorySplitResult,
+			IsMandatory: true,
+			Title:       "Salary split " + run.Status,
+			Body:        fmt.Sprintf("Split run %s completed with status %s (wallets=%d kobo, beneficiaries=%d kobo, remainder=%d kobo).", run.ID, run.Status, run.TotalWalletKobo, run.TotalBeneficiaryKobo, run.RemainderKobo),
+		})
+		for _, l := range plan.Lines {
+			if l.Status == split.LineStatusSkipped {
+				_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+					UserID:      rec.UserID,
+					Email:       user.Email,
+					EventKey:    fmt.Sprintf("skipped_rule:%s:%s", run.ID, l.Rule.ID),
+					Category:    notify.CategorySkippedRule,
+					IsMandatory: true,
+					Title:       "Split rule skipped: " + l.Rule.Name,
+					Body:        fmt.Sprintf("Rule %s was skipped (%s): requested %d kobo, available %d kobo.", l.Rule.Name, l.SkipReason, l.RequestedKobo, l.AvailableKobo),
+				})
+			}
+		}
+	}
 	return run, true, nil
 }
 
@@ -709,7 +748,36 @@ func (e *Engine) FinalizeTransfer(ctx context.Context, providerRef, targetStatus
 		RequestID: requestID,
 	})
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if e.Notifier != nil {
+		if u, err := e.Store.GetUserByID(ctx, e.Store.Pool, tr.UserID); err == nil {
+			switch targetStatus {
+			case "success":
+				_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+					UserID:      tr.UserID,
+					Email:       u.Email,
+					EventKey:    "receipt:" + tr.ID.String(),
+					Category:    notify.CategoryReceipt,
+					IsMandatory: true,
+					Title:       "Disbursement receipt (" + tr.ProviderReference + ")",
+					Body:        fmt.Sprintf("Your beneficiary disbursement of %d kobo (ref: %s) succeeded.", tr.AmountKobo, tr.ProviderReference),
+				})
+			case "failed", "reversed":
+				_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+					UserID:      tr.UserID,
+					Email:       u.Email,
+					EventKey:    "transfer_failed:" + tr.ID.String() + ":" + targetStatus,
+					Category:    notify.CategoryTransferFailed,
+					IsMandatory: true,
+					Title:       "Beneficiary transfer " + targetStatus,
+					Body:        fmt.Sprintf("Transfer %s for %d kobo %s (%s). Funds have been returned to your salary collection account.", tr.ProviderReference, tr.AmountKobo, targetStatus, failureReason),
+				})
+			}
+		}
+	}
+	return nil
 }
 
 // MarkTransferRetrying sets an uncertain/transient transfer to retrying (never success or failure).
@@ -720,13 +788,14 @@ func (e *Engine) MarkTransferRetrying(ctx context.Context, transferID uuid.UUID,
 	}
 	defer tx.Rollback(ctx)
 
-	var lineID uuid.UUID
+	var lineID, userID uuid.UUID
+	var provRef string
 	err = tx.QueryRow(ctx, `
 		UPDATE transfers
 		SET status = 'retrying', last_error = $2, updated_at = now()
 		WHERE id = $1 AND status IN ('pending', 'retrying')
-		RETURNING split_line_id
-	`, transferID, errMsg).Scan(&lineID)
+		RETURNING split_line_id, user_id, provider_reference
+	`, transferID, errMsg).Scan(&lineID, &userID, &provRef)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return tx.Commit(ctx)
 	}
@@ -736,7 +805,23 @@ func (e *Engine) MarkTransferRetrying(ctx context.Context, transferID uuid.UUID,
 
 	_, _ = tx.Exec(ctx, `UPDATE split_lines SET status = 'retrying', updated_at = now() WHERE id = $1 AND status IN ('pending', 'retrying')`, lineID)
 	_, _ = tx.Exec(ctx, `UPDATE transactions SET status = 'retrying', failure_reason = $2, updated_at = now() WHERE transfer_id = $1 AND status IN ('pending', 'retrying')`, transferID, errMsg)
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if e.Notifier != nil {
+		if u, err := e.Store.GetUserByID(ctx, e.Store.Pool, userID); err == nil {
+			_ = e.Notifier.Emit(ctx, e.Store.Pool, notify.Event{
+				UserID:      userID,
+				Email:       u.Email,
+				EventKey:    "transfer_retrying:" + transferID.String(),
+				Category:    notify.CategoryTransferRetrying,
+				IsMandatory: true,
+				Title:       "Transfer delayed — retrying",
+				Body:        fmt.Sprintf("Transfer %s encountered a temporary provider delay and is being reconciled/retried safely.", provRef),
+			})
+		}
+	}
+	return nil
 }
 
 func (e *Engine) recomputeSplitRunStatusTx(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
